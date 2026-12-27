@@ -74,6 +74,8 @@ Use seconds in chronological order. Up to 3000 lines, each at most 2000 characte
 
 ## License
 
-Copyright © 2026 akt715. **All rights reserved.** Reuse of original Cutroom code requires prior written permission. See [LICENSE](LICENSE) for details and exceptions.
+**Cutroom is free for personal, noncommercial use.** You can edit and share your own noncommercial videos. Commercial use, including paid client work, sponsored videos and videos for monetized channels, requires prior written permission from [akt715](https://github.com/akt715).
+
+See the [Cutroom Personal Use License](LICENSE) for the full terms, including restrictions on redistributing or hosting the software for others.
 
 Third-party dependencies, models and assets retain their own licenses. See [credits](dist/credits.txt) and the [speech engine notices](dist/dub/).

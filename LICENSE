@@ -1,21 +1,50 @@
-MIT License
+Cutroom Personal Use License
 
 Copyright (c) 2026 akt715
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Scope
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This license covers the original Cutroom software, documentation and assets
+that the copyright holder distributes under these terms.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Free personal use
+
+You may download, install, run, copy and modify Cutroom free of charge for
+your own personal, noncommercial use. This includes learning, editing family
+videos and publishing your own noncommercial videos. Keep the copyright
+notice and this license with copies of the software.
+
+Commercial use
+
+You must obtain prior written permission from the copyright holder, akt715,
+before using Cutroom for commercial purposes. Commercial use includes
+editing paid client work, producing sponsored content or videos for a
+monetized channel, promoting a business, using Cutroom in business operations,
+or providing Cutroom as part of a paid product or service.
+
+Redistribution
+
+You must obtain prior written permission from the copyright holder before
+redistributing, sublicensing, selling or hosting the software for others,
+including modified copies. This does not limit rights granted by GitHub's
+Terms of Service for public repositories or by applicable law.
+
+Your content
+
+The copyright holder claims no rights in your recordings or exported videos
+by virtue of your use of Cutroom. You may share your personal, noncommercial
+exports without including this license. The commercial use rule above
+applies to use of the editor, even if you do not distribute the software.
+
+Other rights
+
+Third-party components, including models, libraries and assets, retain their
+own terms. See dist/credits.txt and the notices under dist/dub/. This license
+does not change rights granted under earlier licenses for earlier versions.
+All rights not expressly granted are reserved.
+
+Warranty
+
+To the extent permitted by law, the software is provided "as is", without
+warranty of any kind. The copyright holder is not liable for damages arising
+from use of the software to the extent permitted by law.

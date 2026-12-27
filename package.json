@@ -1,7 +1,7 @@
 {
   "name": "cutroom",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "dependencies": {
     "@ricky0123/vad-web": "0.0.31",
