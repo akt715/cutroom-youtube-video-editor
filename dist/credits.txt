@@ -1,4 +1,7 @@
 Cutroom
+Copyright (c) 2026 akt715. All rights reserved.
+See LICENSE in the source archive for terms covering original Cutroom material.
+
 Kyoto Diaries uses original AI-generated photographs and a custom instrumental track generated with Sound.
 
 Silero VAD v5

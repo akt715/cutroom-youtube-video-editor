@@ -71,4 +71,9 @@ Use seconds in chronological order. Up to 3000 lines, each at most 2000 characte
 - Run `npm run setup` to restore models without starting the server. Run `python3 package-source.py` to rebuild the source ZIP.
 - Projects and imported media stay in browser storage for the current origin. Keep the originals. Removing site data or using another origin can make projects unavailable. A source backup does not include personal footage, projects, transcripts, hosting settings, Git history or the large model weights. Keep personal files outside the repository and dist.
 - dist/app.js handles the timeline, review and export. dist/story.js powers shared text analysis. dist/studio.js handles subject masks and light. dist/dub contains speech models and code. dist/export-settings.js handles encoding configuration, limiting and output checks.
-- Check dist/credits.txt and notices under dist/dub for dependency and model terms before redistribution or commercial deployment.
+
+## License
+
+Copyright © 2026 akt715. **All rights reserved.** Reuse of original Cutroom code requires prior written permission. See [LICENSE](LICENSE) for details and exceptions.
+
+Third-party dependencies, models and assets retain their own licenses. See [credits](dist/credits.txt) and the [speech engine notices](dist/dub/).
