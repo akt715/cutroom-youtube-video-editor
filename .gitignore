@@ -23,6 +23,7 @@ dist/dub/packs/834c4267d70eb661a9.bin
 dist/dub/packs/d907bf5dfb8a162f2d.bin
 dist/dub/packs/a020779ca21e689615.bin
 dist/Cutroom-*-source.zip
+dist/Cutroom-source.zip
 dist/**/*.tmp
 *.cutroom.json
 .DS_Store

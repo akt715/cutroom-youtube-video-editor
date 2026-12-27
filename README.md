@@ -1,4 +1,4 @@
-# Cutroom 13
+# Cutroom
 
 A browser-based editor that processes conversational YouTube videos locally. The editor and the optional agent can run independently. No OpenAI API key, ChatGPT session or hosted Cutroom account is required for the standalone copy.
 

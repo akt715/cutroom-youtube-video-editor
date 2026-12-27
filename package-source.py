@@ -3,7 +3,7 @@ import json, zipfile
 from pathlib import Path
 root = Path(__file__).resolve().parent
 dist = root / 'dist'
-out = dist / 'Cutroom-13-source.zip'
+out = dist / 'Cutroom-source.zip'
 manifest = json.loads((dist/'dub/packs.js').read_text().split('=',1)[1])
 ignore = {dist / 'dub/packs' / file for name, chunks in manifest.items() if name.endswith('.onnx') for file, size in chunks}
 ignore.update([out, dist/'ml/matte.onnx'])
@@ -14,5 +14,5 @@ for file in sorted(dist.rglob('*')):
         sources.append(file)
 with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=5) as archive:
     for file in sources:
-        archive.write(file, 'Cutroom-13/'+str(file.relative_to(root)))
+        archive.write(file, 'Cutroom/'+str(file.relative_to(root)))
 print(out.name, out.stat().st_size)
