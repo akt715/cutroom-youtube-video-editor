@@ -1,0 +1,42 @@
+# Attribution and license review
+
+This notice records component-level attribution for the public v0.1 research
+release. Users should review the linked upstream terms before redistribution or
+commercial deployment.
+
+## Pocket TTS
+
+- Project: Kyutai Pocket TTS
+- Repository: https://github.com/kyutai-labs/pocket-tts
+- Code license in the training checkout: MIT
+- Use: model architecture, inference/training implementation, and Mimi codec
+  weights included in the final safetensors artifact
+- Required action: verify the current Hugging Face Pocket TTS weight/codec
+  license and reproduce its required notices here
+
+## AI4Bharat IndicVoices
+
+- Dataset: https://huggingface.co/datasets/ai4bharat/IndicVoices
+- Language configuration: Hindi
+- License reported by cached dataset metadata: CC BY 4.0
+- Training contribution: 381,496 utterances / 803.31 hours after preparation
+- Required action: record the exact downloaded dataset revision and any gated
+  terms accepted by the downloading account
+
+## AI4Bharat Kathbath
+
+- Dataset: https://huggingface.co/datasets/ai4bharat/Kathbath
+- Language configuration: Hindi
+- License reported by the dataset card: CC BY 4.0
+- Training contribution: 88,299 utterances / 128.81 hours after preparation
+- Required action: record the exact downloaded dataset revision
+
+## Evaluation models
+
+- `openai/whisper-large-v3`: independent Hindi ASR evaluation
+- `theainerd/Wav2Vec2-large-xlsr-hindi`: preliminary ASR and alignment family
+- `microsoft/wavlm-base-plus-sv`: speaker-similarity evaluation
+- UTMOS-PyTorch: automatic speech-quality evaluation
+
+Evaluation-model outputs do not become part of the released inference model.
+Their names and versions should remain in the model card for reproducibility.

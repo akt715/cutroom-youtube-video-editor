@@ -1,6 +1,8 @@
 # Cutroom 13
 
-A private, browser-based editor for conversational YouTube videos. The editor and the optional agent can run independently. No OpenAI API key, ChatGPT session or hosted Cutroom account is required for the standalone copy.
+A browser-based editor that processes conversational YouTube videos locally. The editor and the optional agent can run independently. No OpenAI API key, ChatGPT session or hosted Cutroom account is required for the standalone copy.
+
+The public version starts with an empty timeline. The hosted demo footage and soundtrack are excluded.
 
 ## Start after cloning or unzipping
 

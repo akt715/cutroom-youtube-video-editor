@@ -1,0 +1,22 @@
+{
+  "name": "cutroom",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ricky0123/vad-web": "0.0.31",
+    "onnxruntime-web": "1.22.0",
+    "lucide": "0.468.0",
+    "@vladmandic/face-api": "1.7.15",
+    "mediabunny": "1.66.8"
+  },
+  "version": "13.0.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node restore.mjs && python3 package-source.py && python3 -m http.server 8080 --bind 127.0.0.1 --directory dist",
+    "test": "node logic-test.cjs && node reliability-test.mjs",
+    "review": "node agent.mjs --review < demo.json",
+    "setup": "node restore.mjs"
+  }
+}
