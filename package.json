@@ -15,9 +15,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node restore.mjs && python3 package-source.py && python3 -m http.server 8080 --bind 127.0.0.1 --directory dist",
+    "start": "node start.mjs",
     "test": "node logic-test.cjs && node reliability-test.mjs",
     "review": "node agent.mjs --review < demo.json",
-    "setup": "node restore.mjs"
+    "setup": "node restore.mjs",
+    "basic": "node start.mjs --basic",
+    "test:browser": "python3 browser-test.py"
   }
 }

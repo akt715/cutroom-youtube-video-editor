@@ -12,7 +12,7 @@ Use Node.js 24 with npm and Python 3 on a Mac. In the folder containing package.
 npm start
 ```
 
-Open http://127.0.0.1:8080 in a recent Safari or Chrome. Stop the local server with Control+C. The first launch fetches missing model weights from pinned Hugging Face revisions and verifies the files. Allow several hundred MB for model downloads and free space for your media. Retry the same command after a network interruption. Verified model groups are reused. The browser libraries are bundled. No npm install or Python packages are needed.
+Open http://127.0.0.1:8080 in a recent Safari or Chrome. Stop the local server with Control+C. The first launch fetches missing model weights from pinned Hugging Face revisions and verifies the files. Allow several hundred MB for model downloads and free space for your media. If a model download fails, the editor still starts. Run `npm run setup` when the connection returns. To skip downloads and open the editor immediately, use `npm run basic`. Transcription, generated speech and portrait refinement need their local models. Verified model groups are reused. The browser libraries are bundled. No npm install or Python packages are needed.
 
 1. Import a copy of a short recording. Select AI tools, then AI Director.
 2. Choose Intimate conversation. Enable Follow the words for transcript cues. Preview and review the Story map, then apply or cancel.
@@ -65,7 +65,13 @@ Use the configuration format of your client. Start the server directly with Node
 
 Use seconds in chronological order. Up to 3000 lines, each at most 2000 characters. Results include up to 160 suggestions with a count of omitted items. A gap in a transcript is not evidence of silence. Always check the source recording.
 
+## Save recovery
+
+Wait for **Saved locally** before closing the editor. If a save fails or another window edits the same project, open **Projects** or tap **Unsaved**. Free storage and choose **Retry save**, or use **Save recovery copy** to preserve the current timeline separately. A recovery copy has no undo history. Keep originals and export important edits before clearing browser storage.
+
 ## Verification and privacy
+
+- For the optional browser regression test, install FFmpeg, Python Playwright and its Chromium browser, then run `npm run test:browser`. The test uses temporary storage and generated media. It checks touch playback, splitting, concurrent edits, recovery and quota errors.
 
 - Run `npm test` to check editor logic, audio peaks, sync errors, frame rates, mask stability and the agent protocol. These tests use synthetic inputs and simulated controls. Check a short file on your intended device before starting a long render.
 - Run `npm run setup` to restore models without starting the server. Run `python3 package-source.py` to rebuild the source ZIP.

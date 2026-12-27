@@ -1,3 +1,4 @@
+import {transactProject,revision} from './storage.js'
 import {tagLines,planStory} from './story.js?v=12'
 import {energy,alignVoice,resample,windows,groupWords} from './dub/timing.js?v=10'
 import {speechText,spokenLine,loadEnglish} from './dub/pronounce.js?v=13'
@@ -144,26 +145,92 @@ function sweep(){
  for(const id of expired){release(pool.get(id));pool.delete(id);analyses.delete(id)}
  collectUnused(expired)
 }
-async function save(){
- if(reviewEdit)return
- const n=++saveCount,project=p.id
+let session,saveFailure='',saving=false
+function savedStatus(problem=''){
+ saveFailure=problem
+ const label=$('#saved')
+ label.innerHTML=problem?B('projects','TriangleAlert','Unsaved','warn','Open save recovery'):I('CircleCheck')+'<span>Saved locally</span>'
+}
+async function save(retry=false){
+ if(reviewEdit||!session)return false
+ const n=++saveCount,owner=session
+ saving=true
  $('#saved').textContent='Saving…'
  try{
-  if(p.assets.some(a=>a.temporary))throw Error()
-  await query('projects','put',projectRecord())
-  if(n!==saveCount||project!==p.id)return
-  if(!reviewEdit)sweep()
-  localStorage.setItem('cr.project',p.id);warnedProject=null;$('#saved').innerHTML=I('CircleCheck')+'<span>Saved locally</span>'
- }catch{
-  if(n!==saveCount||project!==p.id)return
-  $('#saved').innerHTML=I('TriangleAlert')+'<span>Unsaved</span>'
-  if(warnedProject!==project){warnedProject=project;toast('Local save failed. Keep this page open and export before closing.')}
- }
+  const record=projectRecord(),files=new Map()
+  for(const a of p.assets)if(a.temporary){
+   const file=pool.get(a.id)?.file
+   if(!retry||!file)throw Error('Media is only in memory')
+   files.set(a.id,file)
+  }
+  if(files.size)record.assets=record.assets.map(a=>({...a,temporary:false}))
+  await transactProject(db,owner,record,files)
+  if(owner!==session)return false
+  for(const a of p.assets)if(files.has(a.id))delete a.temporary
+  if(n!==saveCount)return false
+  savedStatus();warnedProject=null
+  try{localStorage.setItem('cr.project',p.id)}catch{}
+  if(!reviewEdit)try{sweep()}catch{} // cleanup cannot invalidate a committed save
+  return true
+ }catch(err){
+  if(n!==saveCount||session!==owner)return false
+  const reason=err.name==='ConflictError'?err.message:
+    'Could not save this project. Free up device storage or allow site storage, then retry.'
+  savedStatus(reason)
+  if(warnedProject!==p.id){warnedProject=p.id;toast('Unsaved changes. Open Projects for recovery before leaving.')}
+  return false
+ }finally{if(n===saveCount)saving=false}
 }
+function recoverProject(){
+ show('Unsaved changes','<p>'+E(saveFailure)+'</p><p>Keep this window open. A recovery copy saves the current edit and media under a new name. It starts with an empty undo history.</p>'+
+  B('retry','','Retry save','primary')+B('recover','','Save recovery copy','outline')+
+  B('exportNow','','Export current video','outline')+B('discard','','Leave without saving','outline warn'),async action=>{
+   if(action==='exportNow'){close();return exportDialog()}
+   if(action==='discard')return show('Discard unsaved edits?','<p>Any changes since the last successful save will be lost.</p>'+B('confirm','','Discard unsaved edits','outline warn'),async choice=>{
+    if(choice!=='confirm')return
+    let previous
+    try{previous=await query('projects','get',p.id)}catch{return info('Storage unavailable','Keep this project open or export it before leaving.')}
+    close();load(previous||fresh())
+   })
+   if(action==='retry'){
+    progress('Retrying save')
+    if(await save(true)){close();return toast('Saved locally')}
+    return recoverProject()
+   }
+   if(action!=='recover')return
+   progress('Saving recovery copy')
+   try{
+    const q={...copy(p),name:p.name+' recovered',id:id(),pos:t,updated:Date.now()}
+    const files=new Map()
+    for(const a of q.assets)if(!a.demo){
+     const file=pool.get(a.id)?.file
+     if(!file)throw Error('Wait for all media to load before saving a copy.')
+     files.set(a.id,file);delete a.temporary
+    }
+    await transactProject(db,{id:q.id,revision:null},q,files)
+    close();await load(q);toast('Recovery copy saved')
+   }catch{info('Copy unavailable','Check available storage and wait for all media to load. Your edit is still open.')}
+  })
+}
+window.addEventListener?.('beforeunload',event=>{
+ if(saveFailure||saving||rendering||recording){event.preventDefault();event.returnValue=''}
+})
 async function init(){
+ progress('Opening local projects')
  let q
- try{db=await new Promise((ok,no)=>{const r=indexedDB.open('cutroom2',1);r.onupgradeneeded=()=>{r.result.createObjectStore('projects',{keyPath:'id'});r.result.createObjectStore('files')};r.onsuccess=()=>ok(r.result);r.onerror=no});q=await query('projects','get',localStorage.getItem('cr.project')||'none')}catch{}
- load(q||fresh())
+ try{
+  db=await new Promise((ok,no)=>{
+   const r=indexedDB.open('cutroom2',1)
+   const timeout=setTimeout(()=>no(Error('Storage timed out')),12000)
+   r.onupgradeneeded=()=>{r.result.createObjectStore('projects',{keyPath:'id'});r.result.createObjectStore('files')}
+   r.onsuccess=()=>{clearTimeout(timeout);ok(r.result)}
+   r.onerror=()=>{clearTimeout(timeout);no(r.error)}
+   r.onblocked=()=>toast('Close other Cutroom windows to open local storage.')
+  })
+  db.onversionchange=()=>{db.close();toast('Storage changed. Reopen Cutroom after exporting your edit.')}
+  q=await query('projects','get',localStorage.getItem('cr.project')||'none')
+ }catch{}
+ close();load(q||fresh())
 }
 const state=()=>({p:copy(p),t,sel})
 function push(v=state()){back.push(v);if(back.length>10)back.shift();forward=[]}
@@ -254,25 +321,48 @@ function clearTimeline(){
  })
 }
 async function load(q){
+ session={id:q.id,revision:revision(q.updated!=null?q:null)}
+ saveCount++;saving=false;saveFailure=''
+ frameChoice=0;res=1080
  invalidate();exportStudio.reset()
  pause();for(const o of pool.values())release(o)
  muted=false;previousAudio=null;previousClip=null;visible=null;overlayKey=null
- pool.clear();analyses.clear();panelStart=null;storedAssets=new Set(retained(q).filter(a=>!a.demo).map(a=>a.id));restoreHistory(q);tab='media';mobile=false;draft='';p=q;t=q.pos||0;last=null;sel=at().c?.id;$('#zoom').value=0;refresh()
+ pool.clear();analyses.clear();panelStart=null;storedAssets=new Set(retained(q).filter(a=>!a.demo).map(a=>a.id));restoreHistory(q);tab='media';mobile=false;draft='';p=q;t=q.pos||0;last=null;sel=at().c?.id;$('#zoom').value=0;refresh(q.updated==null)
+ if(q.updated!=null){
+  savedStatus()
+  try{localStorage.setItem('cr.project',p.id)}catch{}
+ }
  if(asset(at().c?.src)?.thumb&&asset(at().c.src).type!=='video'){const img=new Image(),c=at().c;img.onload=()=>{if(p.id===q.id&&!playing&&!rendering&&at().c===c&&!pool.get(c.src)?.ready)crop(g,img,c)};img.src=asset(c.src).thumb}
- await Promise.all(q.assets.map(async a=>{try{await attach(a)}catch(e){if(p.id===q.id)toast('Could not read '+a.name)}}))
+ // Keep the current shot first and bound simultaneous loads on tablets.
+ const first=at().c,priority=new Set([first?.src,first?.take?.src,first?.broll?.src,q.music?.src])
+ const queue=[...q.assets].sort((a,b)=>Number(priority.has(b.id))-Number(priority.has(a.id)))
+ const current=session
+ const loadNext=async()=>{
+  while(current===session&&queue.length){
+   const a=queue.shift()
+   if(pool.has(a.id))continue
+   try{await attach(a)}catch{
+    if(current!==session)return
+    toast('Could not read '+a.name)
+   }
+  }
+ }
+ await Promise.all([loadNext(),loadNext(),loadNext()])
  if(p.id===q.id&&!playing&&!rendering){invalidate();seek(t);waves()}
 }
 function release(item){
  if(!item)return
  const el=item.el
- el.onloadeddata=el.onloadedmetadata=el.onseeked=el.onerror=null
+ item.cancelLoad?.();el.onload=el.onloadeddata=el.onloadedmetadata=el.ondurationchange=el.onseeked=el.onerror=null
  el.pause?.();el.remove();el.removeAttribute('src');el.load?.()
  URL.revokeObjectURL(item.url)
 }
 async function attach(a,file,signal){
- const q=p
+ const q=p,owner=session
  file||=a.demo?await (await fetch('media/'+a.id+(a.type==='audio'?'.mp3':'.mp4'))).blob():await query('files','get',a.id)
- if(!file||q.id!==p.id)throw Error('Missing file')
+ if(!file||q.id!==p.id||owner!==session)throw Error('Missing file')
+ if(pool.get(a.id)?.ready)return
+ release(pool.get(a.id))
  const img=a.type==='image',video=a.type==='video',el=document.createElement(img?'img':a.type),url=URL.createObjectURL(file),e={file,el,url}
  pool.set(a.id,e)
  if(!img){
@@ -298,11 +388,11 @@ async function attach(a,file,signal){
   let settled=false
   function finish(error){
    if(settled)return
-   settled=true;clearTimeout(timeout);signal?.removeEventListener('abort',abort)
+   settled=true;e.cancelLoad=null;clearTimeout(timeout);signal?.removeEventListener('abort',abort)
    if(error)no(error);else ok()
   }
   const timeout=setTimeout(()=>finish(Error('Loading timed out')),30000)
-  const abort=()=>finish(Error('Cancelled'))
+  const abort=e.cancelLoad=()=>finish(Error('Cancelled'))
   if(signal?.aborted)return abort()
   signal?.addEventListener('abort',abort,{once:true})
   function metadata(){
@@ -340,9 +430,11 @@ async function attach(a,file,signal){
   el.src=url
   if(!img)el.load()
  })
- if(p!==q||pool.get(a.id)!==e)throw Error('Project changed')
+ if(p.id!==q.id||pool.get(a.id)!==e)throw Error('Project changed')
  if(!img&&!a.demo){
-  const actual=packetDuration??(video?await measuredDuration(file,el.duration).catch(()=>el.duration):el.duration)
+  const reported=el.duration
+  const actual=packetDuration??await measuredDuration(file,reported,!video).catch(()=>reported)
+  if(!Number.isFinite(actual)||actual<=0)throw Error('Invalid clip duration')
   if(signal?.aborted||pool.get(a.id)!==e)throw Error('Cancelled')
   a.duration=actual
   if(video){
@@ -353,6 +445,7 @@ async function attach(a,file,signal){
   }
  }
  if(a.take&&a.duration<=90)e.buffer=await new OfflineAudioContext(1,1,48000).decodeAudioData(await file.arrayBuffer())
+ if(signal?.aborted||pool.get(a.id)!==e||el.error)throw Error('Media unavailable')
  e.ready=true;readyFrame()
  if(!a.thumb&&video)a.thumb='mark.svg'
  if(video&&!a.demo){
@@ -360,8 +453,9 @@ async function attach(a,file,signal){
   trackInfo(file).then(info=>{
    if(q.id!==p.id||pool.get(a.id)!==e)return
    if(!info.audio&&el.audioTracks?.length)return
+   const changed=Object.keys(info).some(k=>a[k]!==info[k])
    Object.assign(a,info)
-   if(asset(a.id)){save();if(at().c?.src===a.id){audioStatus();if(tab==='audio'&&!playing)showPanel()}}
+   if(asset(a.id)){if(q===p&&asset(a.id)===a&&changed)save();if(at().c?.src===a.id){audioStatus();if(tab==='audio'&&!playing)showPanel()}}
   }).catch(()=>{})
  }
  if(!a.take&&a.type==='audio'&&file.size<48*1024*1024&&a.duration<1800)mono(e).then(samples=>{
@@ -433,7 +527,7 @@ async function readFiles(files){
    first??=c;p.clips.push(c)
   }
  }if(first){sel=first.id;t=start(first)}tab='media';mobile=false})
- if(firstImport&&good.length===files.length&&good.some(a=>a.type==='video')){
+ if(firstImport&&!good.some(a=>a.temporary)&&good.length===files.length&&good.some(a=>a.type==='video')){
   const source=pool.get(p.clips[0].src)?.el
   res=source?.videoWidth&&Math.min(source.videoWidth,source.videoHeight)>=2160&&window.VideoEncoder&&window.AudioEncoder&&window.VideoDecoder?2160:1080
   return directorForm({guided:true})
@@ -969,20 +1063,33 @@ function voiceRows(){
 }
 function voiceWorker(){
  const worker=new Worker(new URL('./dub/worker.js?v=13',import.meta.url),{type:'module'})
- let rejectPending
+ let pending,stopped=false
+ function fail(message){
+  stopped=true
+  worker.terminate()
+  if(pending){clearTimeout(pending.timer);pending.reject(Error(message));pending=null}
+ }
  return {
   run(data,note){return new Promise((resolve,reject)=>{
-   rejectPending=reject
+   if(stopped||pending)return reject(Error('Restart the voice tool and retry this section.'))
+   pending={reject}
+   const watch=()=>{
+    clearTimeout(pending.timer)
+    pending.timer=setTimeout(()=>fail('Voice processing stopped responding. Retry a shorter section.'),180000)
+   }
    worker.onmessage=({data:d})=>{
-    if(d.label)return note(d.label,d.percent)
-    rejectPending=null
+    if(!pending)return
+    if(d.label){watch();return note(d.label,d.percent)}
+    clearTimeout(pending.timer);pending=null
     if(d.error)reject(Error(d.error))
     else resolve(d.result)
    }
-   worker.onerror=e=>reject(Error(e.message||'This device could not start the speech model. Close other tabs and retry a short section.'))
-   worker.postMessage(data,[data.pcm.buffer])
+   worker.onerror=e=>fail(e.message||'Cannot start speech processing. Close other apps and retry.')
+   worker.onmessageerror=()=>fail('Could not read the voice result. Retry the selected line.')
+   watch()
+   try{worker.postMessage(data,[data.pcm.buffer])}catch(err){fail(err.message)}
   })},
-  stop(){worker.terminate();rejectPending?.(Error('Cancelled'))}
+  stop(){fail('Cancelled')}
  }
 }
 function speechRanges(all){
@@ -1404,6 +1511,7 @@ function positionMedia(item,pos,speed,vol,role,seekNow){
 }
 function syncMusic(force=false,waiting=false){
  const m=p.music
+ if(previousAudio&&previousAudio.src!==m?.src)pool.get(previousAudio.src)?.el.pause()
  if(!m){previousAudio=null;return}
  const item=pool.get(m.src),dt=t-m.t,d=musicLen()
  if(!item?.ready)return
@@ -1442,11 +1550,14 @@ function seek(x,follow=false){
  if(follow)scrollToTime()
 }
 function scrollToTime(){if(t*scale<scroll.scrollLeft||t*scale>scroll.scrollLeft+scroll.clientWidth-18)scroll.scrollLeft=t*scale-scroll.clientWidth*.25}
+function previewReady(c){
+ return !!c&&[c.src,c.take?.src,c.broll?.src].filter(Boolean).every(key=>pool.get(key)?.ready)
+}
 function play(end,done){
  if(playing){pause();epoch++;draw();return}
  if(!total())return toast('Add a clip first')
- if(!pool.get(at().c?.src)?.ready)return toast('This clip is still loading. If it cannot open, try an H.264 MP4.')
  if(t>=total()-.01)t=0
+ if(!previewReady(at().c))return toast('Wait for the clip and any replacement audio or cutaway to load. Check Media if a file is unavailable.')
  if(!recording&&p.clips.some(c=>c.take))try{
   lineCtx??=new AudioContext();lineCtx.resume().catch(()=>{})
  }catch{}
@@ -1478,7 +1589,7 @@ function play(end,done){
   if(t>=stopAt-1e-7){t=stopAt;pause();timeUI();done?.();return}
   if(t>=a+len(c)-1e-7){
    t=a+len(c);base=now-1000*t
-   if(!pool.get(at().c.src)?.ready){pause();if(recording)interruptRecording?.();return toast('The next clip is unavailable. Check Media and reimport it.')}
+   if(!previewReady(at().c)){pause();if(recording)interruptRecording?.();return toast('The next clip is unavailable. Check Media and reimport it.')}
    sync();scrollToTime()
   }else{
    if(recording||now-lastTick>=33){
@@ -1520,7 +1631,7 @@ function timeline(){
  $('#heads').innerHTML='<div></div>'+B('hide',p.hide?'EyeOff':'Type','','','Toggle titles and captions')+B('silent',p.silent?'VolumeX':'Video','','','Toggle clip audio')+B('mute',p.mute?'VolumeX':'Music2','','','Toggle music')
  timeUI();paintRegion();waves()
 }
-function refresh(){
+function refresh(persist=true){
  if(region)leaveRegion()
  invalidate()
  t=cl(t,0,total());if(!selected())sel=at().c?.id
@@ -1529,7 +1640,7 @@ function refresh(){
  button('undo').disabled=!back.length;button('redo').disabled=!forward.length
  button('ratio').innerHTML=I(p.ratio==='16:9'?'RectangleHorizontal':p.ratio==='9:16'?'RectangleVertical':'Square')+p.ratio+I('ChevronDown')
  $('#surface').hidden=!total();C.hidden=!total();$('#empty').hidden=!!total();resolution()
- showPanel();timeline();seek(t,true);save()
+ showPanel();timeline();seek(t,true);if(persist)save()
 }
 const range=(k,l,v,min,max,step=.01)=>`<label><div class="bar">${l}<small id="val-${k}">${round(v)}</small></div><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`
 const number=(k,l,v)=>`<label>${l}<input type="number" min="0" step=".05" value="${round(v)}" data-k="${k}"></label>`
@@ -2749,7 +2860,7 @@ async function result(blob,warning='',verified=false,flags=[],fps=0){
  }
 
  const name=filename(blob.type.includes('mp4')?'mp4':'webm'),file=new File([blob],name,{type:blob.type})
- const report=verified?(flags.length?'<details class="dirOptions" open><summary>'+flags.length+' moments to review</summary><div class="dubList">'+flags.map((f,i)=>B('peek:'+i,'Play',clock(f.time,true)+' · '+E(f.msg),'outline')).join('')+'</div></details>':'<small>File length and dimensions checked. No issues flagged in the picture samples or audio mix.</small>'):''
+ const report=verified&&fps?(flags.length?'<details class="dirOptions" open><summary>'+flags.length+' moments to review</summary><div class="dubList">'+flags.map((f,i)=>B('peek:'+i,'Play',clock(f.time,true)+' · '+E(f.msg),'outline')).join('')+'</div></details>':'<small>File length and dimensions checked. No issues flagged in the picture samples or audio mix.</small>'):''
  show(warning?'Check the audio':'Your video is ready',`${warning?'<p class="export-tip">'+E(warning)+'</p>':''}<video controls playsinline preload="metadata" style="width:100%;max-height:32dvh;background:black;border-radius:10px" src="${URL.createObjectURL(blob)}"></video><strong>${E(name)}</strong><p>${spec.label} · ${spec.pixels}${fps?' · '+fps+' fps':''} · ${(blob.size/1e6).toFixed(1)} MB · ${humanDuration(total())}</p>${report}${B('save','Download','Save video','primary')}${navigator.canShare?.({files:[file]})?B('share','Upload','Share or save to Photos','outline'):''}`,a=>{
   if(a.startsWith('peek:')){
    const video=dialog.querySelector('video')
@@ -2888,7 +2999,9 @@ function exportDialog(){
   if(a==='checkVideo')return qualityCheck()
   if(a==='cover')return thumbnail()
   if(a==='still')return saveFrame()
-  if([...p.clips,p.music].some(c=>c&&(!pool.get(c.src)?.ready||c.broll&&!pool.get(c.broll.src)?.ready||c.take&&!pool.get(c.take.src)?.ready)))return toast('Wait for all media to load')
+  const unavailable=p.clips.flatMap(c=>[c.src,c.broll?.src,c.take?.src,c.studio?.room?.startsWith('photo:')?c.studio.room.slice(6):null])
+   .concat(p.mute?null:p.music?.src).find(key=>key&&!pool.get(key)?.ready)
+  if(unavailable)return info('Media unavailable','Wait for '+(asset(unavailable)?.name||'the missing file')+' to load. If it cannot open, reimport or remove it before exporting.')
   precise?encode(fps):record()
  })
 }
@@ -2943,7 +3056,11 @@ async function encode(chosen=frameChoice||timelineRate(p.clips,asset)){
    else wake=next
   }catch{} // Browsers may reject low battery and background requests.
  }
- progress('Exporting video',()=>{stopped=true;update(0,'Cancelling…')})
+ progress('Exporting video',()=>{
+  if(stopped)return
+  stopped=true;update(0,'Cancelling…')
+  for(const input of inputs.values())input.dispose?.()
+ })
  rendering=true;epoch++;exportStudio.reset()
  stayAwake();document.addEventListener('visibilitychange',stayAwake)
  try{
@@ -2962,6 +3079,7 @@ async function encode(chosen=frameChoice||timelineRate(p.clips,asset)){
   const input=k=>{if(!inputs.has(k))inputs.set(k,new lib.Input({formats:lib.ALL_FORMATS,source:new lib.BlobSource(pool.get(k).file)}));return inputs.get(k)}
   const sources=[],mixes=new Map()
   let heard=false
+  const decoded=new Set()
   async function add(src,offset,from,dur,speed,vol,fade=0,blendIn=0,blendOut=0,isMusic=false){
    if(!vol||dur<=0)return
    if(!mixes.has(src)){
@@ -3052,6 +3170,7 @@ async function encode(chosen=frameChoice||timelineRate(p.clips,asset)){
      if(stopped)throw Error('Cancelled')
      const a=Math.max(lo,part.timestamp),b=Math.min(hi,part.timestamp+part.buffer.duration)
      if(b-a<1e-6)continue
+     decoded.add(q.src)
      worst=Math.max(worst,a-covered);covered=Math.max(covered,b)
      const node=mix.createBufferSource()
      node.buffer=part.buffer;node.playbackRate.value=q.speed;node.connect(gain)
@@ -3117,10 +3236,11 @@ async function encode(chosen=frameChoice||timelineRate(p.clips,asset)){
      return zero+(b?b.offset+(s-b.begin)/b.speed:s)
     })
     // Draw the decoded sample directly, avoiding two extra full-size 4K canvases.
-    let sample
+    let sample,missingFrames=0
     try{
      for await(const v of sink.samplesAtTimestamps(times)){
-      if(v){if(v!==sample)sample?.close();sample=v}
+      if(v){missingFrames=0;if(v!==sample)sample?.close();sample=v}
+      else if(++missingFrames>fps/2)throw Error('Video frames missing near '+clock(frame/fps)+'. Check the source recording.')
       else if(sample)flag(frame/fps,'Missing video frame · previous frame repeated')
       if(!sample)throw Error('Cannot decode the first frame.')
       await addFrame(c,sample)
@@ -3131,7 +3251,11 @@ async function encode(chosen=frameChoice||timelineRate(p.clips,asset)){
    point+=len(c)
   }
   if(stopped)throw Error('Cancelled')
+  if(frame!==count)throw Error('The rendered frame count does not match the timeline.')
+  const lost=sources.find(q=>!decoded.has(q.src))
+  if(lost)throw Error('No audio samples decoded for '+(asset(lost.src)?.name||'this track')+'. Check the source or convert its audio to AAC.')
   if(pending)await writeMix(null)
+  if(stopped)throw Error('Cancelled')
   await output.finalize()
   const finished=file.finish(mp4?'video/mp4':'video/webm')
   if(!stopped){
@@ -3200,10 +3324,10 @@ async function record(){
  const old=t,chunks=[],spec=outputSpec(p.ratio,res)
  const backups=new Map()
  let stream,mix,rec,cancelled=false,done=false,meter,heard=false
- const expected=(!p.silent&&p.clips.some(c=>asset(c.src)?.audio===true&&c.vol>0))||(!p.mute&&p.music?.vol>0&&musicLen()>0)
+ const expected=(!p.silent&&p.clips.some(c=>(c.take||asset(c.src)?.audio===true)&&c.vol>0))||(!p.mute&&p.music?.vol>0&&musicLen()>0)
  const signal=new Float32Array(2048)
  function measure(){if(!heard&&meter){meter.getFloatTimeDomainData(signal);heard=signal.some(x=>Math.abs(x)>.00001)}}
- function finish(){
+ async function finish(){
   if(done)return
   done=true;interruptRecording=null;pause();stream?.getTracks().forEach(tr=>tr.stop())
   if(mix)master.disconnect(mix)
@@ -3212,8 +3336,18 @@ async function record(){
   if(cancelled)return
   if(!chunks.length&&spec.uhd)return offerLower("The recorder returned no frames.")
   if(!chunks.length)return info('Export failed','Try 720p or a different browser.')
-  if(spec.uhd)progress('Checking video size')
-  result(new Blob(chunks,{type:rec.mimeType.includes('mp4')?'video/mp4':'video/webm'}),expected&&!heard?'No audio signal detected while recording. Check this file before saving.':'')
+  progress('Checking recording')
+  const blob=new Blob(chunks,{type:rec.mimeType.includes('mp4')?'video/mp4':'video/webm'})
+  try{
+   await checkSize(await import('./mux.js'),blob,spec,total(),expected,.45)
+  }catch(err){
+   return show('Recording needs review','<p>'+E(err.message)+'</p><p>This recording may be incomplete. Check playback and audio before using it.</p>'+
+    B('keep','','Save unverified recording','outline')+B('retry','','Retry export','primary'),a=>{
+     if(a==='keep')download(blob,filename(blob.type.includes('mp4')?'mp4':'webm'))
+     if(a==='retry'){close();exportDialog()}
+    })
+  }
+  await result(blob,expected&&!heard?'No audio signal detected while recording. Check this file before saving.':'',true,[],0)
  }
  function stop(cancel){cancelled=cancel;if(rec?.state==='recording')rec.stop();else finish()}
  try{
@@ -3225,6 +3359,7 @@ async function record(){
   const el=pool.get(p.clips[0].src).el
   for(let i=0;i<500&&!done&&el.tagName==='VIDEO'&&(el.readyState<2||el.seeking);i++)await wait(16)
   if(done)return
+  if(el.tagName==='VIDEO'&&(el.readyState<2||el.seeking))throw Error('First frame unavailable')
   stream=C.captureStream(spec.uhd?24:30);stream.addTrack(mix.stream.getAudioTracks()[0])
   const preferred=spec.uhd?'video/mp4;codecs=avc1.640033,mp4a.40.2':'video/mp4;codecs=avc1.420028,mp4a.40.2'
   for(const mimeType of [preferred,'video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']){
@@ -3238,24 +3373,44 @@ async function record(){
   if(!done&&rec.state==='recording')stop(true)
  }catch{if(done)return;cancelled=true;finish();if(spec.uhd)return offerLower('The recorder could not start.');info('Export unavailable','Try a different browser or resolution.')}
 }
-document.onvisibilitychange=()=>{if(document.hidden){if(p&&!rendering&&!reviewEdit&&!panelStart)save();if(pickup?.rec?.state==='recording')pickup.rec.stop();if(interruptRecording)interruptRecording();else if(playing)pause()}}
+document.onvisibilitychange=()=>{if(document.hidden){if(p&&!rendering&&!reviewEdit&&!panelStart&&!saveFailure)save();if(pickup?.rec?.state==='recording')pickup.rec.stop();if(interruptRecording)interruptRecording();else if(playing)pause()}}
 
 async function projects(){
- pause();const all=(await query('projects','getAll').catch(()=>[])).sort((a,b)=>b.updated-a.updated)
- show('Projects',`<label>Project name</label><div class="row"><input id="rename" type="text" maxlength="65" value="${E(p.name)}">${B('rename','Check','','outline','Rename project')}</div>${B('new','Plus','New project','primary')}${B('copy','CopyPlus','Duplicate project','outline')}<small>Saved in this browser on this device</small>${all.map(q=>`<div class="row"><button class="option ${p.id===q.id?'on':''}" style="flex:1;min-width:0" data-a="open:${q.id}">${I('Clapperboard')}<span class="ellipsis">${E(q.name)}</span><small>${clock(sum(q.clips.map(len)))}</small></button>${p.id!==q.id?B('forget:'+q.id,'Trash2','','','Remove project'):''}</div>`).join('')}<small>Keep your originals. Clearing browser data removes local projects. Projects do not sync between devices.</small>`,action=>{
+ pause()
+ if(saveFailure)return recoverProject()
+ let all
+ try{all=(await query('projects','getAll')).sort((a,b)=>b.updated-a.updated)}
+ catch{return info('Storage unavailable','Keep this window open. Export your video before leaving.')}
+ if(saveFailure)return recoverProject()
+ show('Projects',`<label>Project name</label><div class="row"><input id="rename" type="text" maxlength="65" value="${E(p.name)}">${B('rename','Check','','outline','Rename project')}</div>${B('new','Plus','New project','primary')}${B('copy','CopyPlus','Duplicate project','outline')}<small>Saved in this browser on this device</small>${all.map(q=>`<div class="row"><button class="option ${p.id===q.id?'on':''}" style="flex:1;min-width:0" data-a="open:${q.id}">${I('Clapperboard')}<span class="ellipsis">${E(q.name)}</span><small>${clock(sum(q.clips.map(len)))}</small></button>${p.id!==q.id?B('forget:'+q.id,'Trash2','','','Remove project'):''}</div>`).join('')}<small>Keep your originals. Clearing browser data removes local projects. Projects do not sync between devices.</small>`,async action=>{
   let [a,k]=action.split(':'),q=all.find(v=>v.id===k)
   if(a==='rename'){const name=$('#rename').value.trim();close();if(name&&name!==p.name)commit(()=>p.name=name);return}
   if(a==='forget')return show('Delete project?',`<p>Delete “${E(q.name)}” and its unused local footage? This cannot be undone.</p>${B('yes','','Delete project','outline warn')}${B('close','','Cancel','outline')}`,async z=>{
    if(z!=='yes')return
-   close();await query('projects','delete',k)
-   const others=await query('projects','getAll')
-   for(const m of retained(q))if(!m.demo&&!others.some(x=>retained(x).some(u=>u.id===m.id)))await query('files','delete',m.id)
-   projects()
+   progress('Removing project')
+   try{await transactProject(db,{id:k,revision:revision(q)},null)}
+   catch{return info('Project not removed','The project changed elsewhere or storage was unavailable. Open Projects to refresh.')}
+   close();projects()
   })
+  if(a==='open'&&k===p.id)return close()
+  progress('Saving changes')
+  if(!await save()){
+   if(saveFailure)return recoverProject()
+   close();return toast('Still saving changes. Try again in a moment.')
+  }
+  if(a==='open'){
+   try{q=await query('projects','get',k)}catch{q=null}
+   if(!q)return info('Project unavailable','This project was removed or storage could not be read.')
+  }
   close()
   if(a==='new')load(fresh())
-  if(a==='open'&&k!==p.id)load(q)
-  if(a==='copy')load({...copy(p),id:id(),name:p.name+' copy',pos:t})
+  if(a==='open')load(q)
+  if(a==='copy'){
+   const clone={...copy(p),id:id(),name:p.name+' copy',pos:t,updated:Date.now()}
+   try{await transactProject(db,{id:clone.id,revision:null},clone)}
+   catch{return info('Could not duplicate','Check available storage. Your original is still open.')}
+   load(clone)
+  }
  })
  $('#rename').onkeydown=e=>{if(e.key==='Enter')button('rename').click()}
 }
@@ -3433,7 +3588,7 @@ document.ondragover=e=>{e.preventDefault();if(!reviewEdit&&!dialog.open)document
 document.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('drop')}
 document.ondrop=e=>{e.preventDefault();document.body.classList.remove('drop');if(!reviewEdit&&!dialog.open)importFiles([...e.dataTransfer.files])}
 document.onkeydown=e=>{
- if(dialog.open||/INPUT|TEXTAREA/.test(e.target.tagName))return
+ if(!p||dialog.open||/INPUT|TEXTAREA/.test(e.target.tagName))return
  const k=e.key.toLowerCase()
  if(reviewEdit){if(k==='escape')finishReview(false);if(k===' '){e.preventDefault();play()}return}
  if(e.metaKey||e.ctrlKey){if(k==='z'||k==='d'){e.preventDefault();run(k==='d'?'duplicate':e.shiftKey?'redo':'undo')}return}

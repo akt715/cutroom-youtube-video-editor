@@ -49,7 +49,7 @@ export function fileTarget(lib,spec,seconds=0){
  }),{chunked:true,chunkSize:4*1024*1024})
  return {target,finish:type=>file.slice(0,file.size,type)}
 }
-export async function checkSize(lib,blob,spec,expected=0,sound=false){
+export async function checkSize(lib,blob,spec,expected=0,sound=false,tolerance=.15){
  const input=new lib.Input({source:new lib.BlobSource(blob),formats:lib.ALL_FORMATS})
  try{
   const track=await input.getPrimaryVideoTrack()
@@ -60,7 +60,7 @@ export async function checkSize(lib,blob,spec,expected=0,sound=false){
    const verify=async (t,name)=>{
     if(!t)throw Error('Missing '+name+' track in the exported file.')
     const span=(await t.computeDuration())-(await t.getFirstTimestamp())
-    if(!Number.isFinite(span)||Math.abs(span-expected)>.15)throw Error('The exported '+name+' length does not match the timeline.')
+    if(!Number.isFinite(span)||Math.abs(span-expected)>tolerance)throw Error('The exported '+name+' length does not match the timeline.')
    }
    await verify(track,'video')
    if(sound){
